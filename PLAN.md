@@ -1,0 +1,24 @@
+# Plan: current slice
+
+## Slice
+Slice 0 — walking skeleton: empty backend + empty Flutter app, CI, deployed to Railway.
+
+## Phase 1: backend and infra
+- [x] Spring Initializr project, Boot 4.2.0, Java 21 (`backend/pom.xml`)
+- [x] Env-driven config, actuator health only (`backend/src/main/resources/application.properties`)
+- [x] Health integration test on Testcontainers MySQL 8.4 (`backend/src/test/java/dev/payday/HealthEndpointTest.java`)
+- [x] Local MySQL (`docker-compose.yml`, `.env.example`)
+- [x] Dockerfile + Railway config (`backend/Dockerfile`, `backend/railway.json`)
+- [x] CI (`.github/workflows/ci.yml`)
+
+## Phase 2: mobile and delivery
+- [x] `flutter create` (`mobile/`)
+- [ ] GitHub repo created and pushed; CI green
+- [ ] Railway service (root `backend/`) + MySQL; `/actuator/health` → 200
+
+## Verification gate
+- [x] `cd backend && ./mvnw verify` (Docker running)
+- [x] `harness-review` round 1: PASS (R1–R3 deploy docs fixed in README/CLAUDE.md; R5 DATA_MODEL fixed)
+- [x] `cd mobile && flutter analyze && flutter test`
+- [ ] CI green on main
+- [ ] `curl -i https://<railway-domain>/actuator/health` → 200

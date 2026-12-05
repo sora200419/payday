@@ -27,7 +27,7 @@ Run from the repo root unless noted. `./mvnw verify` needs Docker running (Testc
 ## Environments
 | | Local | Production (portfolio demo) |
 | --- | --- | --- |
-| Backend URL | http://localhost:8080 | TODO: Railway domain |
+| Backend URL | http://localhost:8080 | https://payday-production-5987b67e.up.railway.app |
 | Health | `/actuator/health` | `/actuator/health` |
 | Database | compose MySQL or Testcontainers | Railway MySQL |
 | PayPal | sandbox | sandbox (never live) |

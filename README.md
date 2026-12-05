@@ -33,7 +33,7 @@ One Railway project with two services: **MySQL** (Railway template) and **backen
 Backend service settings:
 - Root Directory: `backend`
 - Config file path: `/backend/railway.json` (Railway does not look for the config file inside the root directory by itself; without this the healthcheck and restart policy are ignored)
-- Wait for CI: on (so `main` only deploys after GitHub Actions is green)
+- Deploys on every push to `main`. Railway's UI did not offer a "Wait for CI" option, so CI (GitHub Actions) and the deploy run in parallel; a broken commit can still deploy.
 - Networking: generate a public domain
 
 Backend service variables (reference the MySQL service; Railway's own `MYSQL_URL` is `mysql://…`, not JDBC):

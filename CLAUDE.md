@@ -32,7 +32,7 @@ Run from the repo root unless noted. `./mvnw verify` needs Docker running (Testc
 | Database | compose MySQL or Testcontainers | Railway MySQL |
 | PayPal | sandbox | sandbox (never live) |
 | Secrets from | process env (`.env` for compose) | Railway service variables |
-| Deploys when | — | push to `main` (Railway GitHub integration); waits for CI only if "Wait for CI" is on in the Railway service settings (see README "Deploy") |
+| Deploys when | — | push to `main` (Railway GitHub integration), in parallel with CI; Railway does not wait for CI (see README "Deploy") |
 
 - CI: `.github/workflows/ci.yml` — backend `./mvnw -B verify`; mobile `flutter analyze` + `flutter test`.
 - Live state comes from Railway's deploy records and logs, never inferred from config.

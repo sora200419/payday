@@ -13,12 +13,12 @@ Slice 0 — walking skeleton: empty backend + empty Flutter app, CI, deployed to
 
 ## Phase 2: mobile and delivery
 - [x] `flutter create` (`mobile/`)
-- [ ] GitHub repo created and pushed; CI green
+- [x] GitHub repo created and pushed (https://github.com/sora200419/payday, public); CI green (run 47552487177)
 - [ ] Railway service (root `backend/`) + MySQL; `/actuator/health` → 200
 
 ## Verification gate
 - [x] `cd backend && ./mvnw verify` (Docker running)
 - [x] `harness-review` round 1: PASS (R1–R3 deploy docs fixed in README/CLAUDE.md; R5 DATA_MODEL fixed)
 - [x] `cd mobile && flutter analyze && flutter test`
-- [ ] CI green on main
+- [x] CI green on main
 - [ ] `curl -i https://<railway-domain>/actuator/health` → 200

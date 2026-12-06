@@ -17,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Inbound request bodies are strict, and only inbound. (a) the MVC boundary rejects number-typed money and unknown
- * fields; (b) the global mapper stays lenient. (c), a Boot-configured RestClient staying lenient, is waiting on a
- * decision: the project has no RestClient dependency yet (see docs/HANDOFF.md).
+ * fields; (b) the global mapper stays lenient. (c), a Boot-configured RestClient staying lenient, is a required
+ * test of slice 3, when the RestClient dependency arrives with the PayPal client (see docs/DECISIONS.md item 7).
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,

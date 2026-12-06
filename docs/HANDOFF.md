@@ -17,13 +17,13 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 | Firebase project | `payday-45542`; Email/Password on; "Enable create (sign-up)" off; accounts admin@, creator1@, creator2@gmail.com; Railway variables `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ADMIN_FIREBASE_UIDS` set by the user |
 
 ## 2. In progress
-- Branch `chore/handoff-slice-1`: ticks in `PLAN.md`, the README health-body fix and this file. Its PR needs the user's approval to merge.
+- Slice 2 plan is committed (`PLAN.md`, split into 2a backend / 2b Flutter) on branch `feat/slice-2a-earnings-api`. No 2a code written yet. PR 3 (slice 1 handoff) is merged (`676cfa5`).
 - No other uncommitted work. `FlutterFire CLI 1.5.0` is installed globally (`%LOCALAPPDATA%\Pub\Cache\bin`, not on the bash PATH; call `flutterfire.bat`).
 
 ## 3. Next
-1. `git switch main && git pull`, then `cd backend && ./mvnw -B verify` and `cd mobile && flutter analyze && flutter test`. Report exit codes and counts.
-2. `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`). The deploy of PR 2 was not separately verified.
-3. Read `docs/BRIEF.md` milestones, then start slice 2 (earnings) with `new-project/SOP.md`: Plan first, then tests, then `harness-review`. Money paths (payouts, webhooks) are never MVP-relaxed.
+1. Slice 2a, step 1 of `PLAN.md` ("2a 内部顺序"): migration V2 + `Earning*` entity/service/controllers + happy-path tests. Tests first. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
+2. Design choices the plan does not settle: stop and ask the user, do not decide.
+3. Not yet re-checked: `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`); the deploy of PR 2 was not separately verified.
 
 ## 4. Known problems and things not verified
 - **Phone test not run.** The user decided to do it after payouts are built. Plan: USB debugging, `cd mobile && flutter run`, sign in as creator1@ (expect Creator) and admin@ (expect Admin), wrong password, sign-out.

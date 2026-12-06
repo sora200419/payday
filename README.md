@@ -17,7 +17,7 @@ Every `/api` call needs `Authorization: Bearer <Firebase ID token>`. Errors alwa
 | --- | --- | --- | --- |
 | `GET /api/me` | any signed-in user | `{ "id": 1, "email": "a@example.com", "role": "CREATOR" }` | 401 `UNAUTHENTICATED` / `TOKEN_INVALID` / `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `USER_DISABLED`; 503 `AUTH_UNAVAILABLE` (Firebase could not be reached) or `SERVICE_UNAVAILABLE` (database unreachable) |
 | `GET /api/admin/users` | ADMIN | `[{ "id", "email": "a***@example.com", "role", "createdAt" }]` (emails masked) | as above, plus 403 `FORBIDDEN` |
-| `GET /actuator/health` | anyone | `{"status":"UP"}` | — |
+| `GET /actuator/health` | anyone | `{"groups":["liveness","readiness"],"status":"UP"}` | — |
 
 ## Run it
 Requirements: JDK 21+, Docker, Flutter 3.29.
@@ -73,7 +73,7 @@ FIREBASE_PROJECT_ID=<project id>
 FIREBASE_SERVICE_ACCOUNT_JSON=<service-account key JSON>
 ADMIN_FIREBASE_UIDS=<admin uid>[,<admin uid>]
 ```
-Railway sets `PORT` itself. Check: `curl -i https://<domain>/actuator/health` → `200 {"status":"UP"}`; `curl -i https://<domain>/api/me` → `401` `UNAUTHENTICATED`.
+Railway sets `PORT` itself. Check: `curl -i https://<domain>/actuator/health` → `200 {"groups":["liveness","readiness"],"status":"UP"}`; `curl -i https://<domain>/api/me` → `401` `UNAUTHENTICATED`.
 
 ## Known limitations
 - Sign-in and "who am I" only: no earnings or payouts yet.

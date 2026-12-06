@@ -3,6 +3,8 @@
 ## Slice
 Slice 1 — sign-in: Firebase Auth (email + password) → backend verifies the ID token (Admin SDK, `checkRevoked=true`) → `GET /api/me`; `GET /api/admin/users` for ADMIN only (allowlist `ADMIN_FIREBASE_UIDS`, re-checked every request). Identity path: tests for forged / expired / revoked tokens, privilege escalation, client-supplied ids and path variants, plus `harness-review`.
 
+State, open problems and next steps for a new session: `docs/HANDOFF.md`.
+
 Slice 0 (walking skeleton) is done: 4efb8a8 on main, CI green, prod health 200 (2026-12-05 18:34 UTC).
 
 ## Phase 1: data and backend
@@ -49,19 +51,20 @@ public User UserService.syncFromToken(String uid, String email);
 Errors: `{ "error": { "code": "SNAKE_CASE", "message": "..." } }`.
 
 ## Phase 2: mobile and integration
-- [ ] User: `firebase login --reauth`, create project, enable Email/Password, **turn off "Enable create (sign-up)"**, 1 admin + 2 creators, Railway variables (set them before merging to `main`: the backend refuses to start without `FIREBASE_PROJECT_ID`)
-- [ ] `flutterfire configure --platforms=android` → `mobile/lib/firebase_options.dart`, `mobile/android/app/google-services.json`
+- [x] User: Firebase project `payday-45542`, Email/Password enabled, "Enable create (sign-up)" off (confirmed by the user's console screenshot), 1 admin + 2 creators, Railway variables `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ADMIN_FIREBASE_UIDS` set. Evidence: the deployed backend starts and answers (see the verification gate); a valid-token request has not been made against production yet
+- [x] `flutterfire configure --project=payday-45542 --platforms=android` → `mobile/lib/firebase_options.dart`, `mobile/android/app/google-services.json`, `mobile/firebase.json`, `google-services` Gradle plugin 4.4.4 (PR 2)
 - [x] `mobile/pubspec.yaml`: firebase_core 5.1.0, firebase_auth 7.0.1, http 1.6.0 (pinned exactly; core 5.2.0 needs Flutter 3.44, auth 7.1.0 needs Dart 3.12); Android `minSdk = 24`
 - [x] `mobile/lib/auth/auth_service.dart`, `mobile/lib/api/api_client.dart`
 - [x] `mobile/lib/screens/sign_in_screen.dart`, `mobile/lib/screens/home_screen.dart`, `mobile/lib/app.dart`
-- [ ] `mobile/lib/main.dart`: initialise Firebase and run `PaydayApp` (waits for `firebase_options.dart`)
+- [x] `mobile/lib/main.dart`: initialise Firebase and run `PaydayApp` (PR 2; `flutter analyze` no issues, `flutter test` 22 passed)
 - [x] `mobile/test/` widget and client tests with fakes (22); guard-removal: breaking the `SessionEnded` mapping fails 2 widget/client tests
 - [x] Docs: `docs/SECURITY.md`, `docs/DATA_MODEL.md`, `docs/DESIGN.md`, `README.md`, `CLAUDE.md`
 
 ## Verification gate
 - [x] `cd backend && ./mvnw -B verify` → exit 0, 45 tests, 0 failures, 0 errors; log has 0 "generated security password" lines
 - [x] `cd mobile && flutter analyze && flutter test` → exit 0, no issues, 22 passed
-- [ ] `harness-review`: round 1 CHANGES_REQUIRED (R1 to R5 fixed above, R6 and R7 fixed, R8 not adopted: an expired real-SDK token adds little over the mapped codes already tested); re-review pending
-- [ ] One commit on `feat/slice-1-auth`, pushed, CI green
-- [ ] Merge to main (after asking the user); then prod `curl -i …/api/me` → 401 UNAUTHENTICATED, with `Bearer garbage` → 401 TOKEN_INVALID, health 200
-- [ ] Emulator: creator → CREATOR + admin 403; admin → 200
+- [x] `harness-review`: round 1 CHANGES_REQUIRED (R1 to R5 fixed above, R6 and R7 fixed, R8 not adopted: an expired real-SDK token adds little over the mapped codes already tested); round 2 PASS (the reviewer reran both test suites; it did not rerun the guard-removal runs)
+- [x] Slice commit `1ed7fae` on `feat/slice-1-auth`, PR 1, CI green (run 47610715893: backend pass, mobile pass)
+- [x] PR 1 merged by the user on 2026-12-06 05:37 UTC (`119755e`); `main` CI green (run 47613948628). PR 2 (mobile Firebase config) merged 08:38 UTC (`a6f9567`), CI green before the merge (run 47627588626)
+- [x] Production, checked 2026-12-06 08:20 UTC with curl: `/actuator/health` 200 `UP`; `/api/me` no token → 401 `UNAUTHENTICATED`; `Bearer garbage` → 401 `TOKEN_INVALID`. A request at about 08:18 UTC returned 502 while the deploy was switching over; the cause was not read from the Railway logs
+- [ ] Phone test (the user's decision: after payouts are built): creator → CREATOR, admin → ADMIN, wrong password shows an error, sign-out works. The admin API 403/200 is covered only by `AuthApiTest`; no admin screen exists, by decision

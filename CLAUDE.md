@@ -11,7 +11,8 @@ Workflow: follow `~/.claude/skills/new-project/SOP.md` for this mode. Goal, scop
 - Backend: Spring Boot 4.2.0 (Maven wrapper 3.3.4 → Maven 3.10.2), Java 21 (`java.version=21` → `--release 21`; local JDK is 22, CI and Docker use Temurin 21)
 - Database: MySQL 8.4; schema only via Flyway migrations (`backend/src/main/resources/db/migration`); Hibernate `ddl-auto=validate`
 - Tests: JUnit 5 + Spring Boot Test + Testcontainers MySQL (`mysql:8.4`); WireMock for PayPal (added in slice 3)
-- Mobile: Flutter 3.29.1 stable / Dart 3.7.0 (`mobile/`); Firebase Auth + FCM added in slices 1 and 5
+- Mobile: Flutter 3.29.1 stable / Dart 3.7.0 (`mobile/`); Firebase Auth (slice 1) + FCM (slice 5)
+- Auth: backend `com.google.firebase:firebase-admin` 9.12.0 (Storage/Firestore clients excluded), `verifyIdToken(token, true)` behind `IdTokenVerifier`; mobile `firebase_core` 5.1.0, `firebase_auth` 7.0.1, `http` 1.6.0, pinned exactly because firebase_core 5.2.0 needs Flutter 3.44 and firebase_auth 7.1.0 needs Dart 3.12. Android minSdk 24 (FlutterFire requirement).
 - Payments: PayPal Payouts API, sandbox only
 - Hosting: Railway (service root `backend/`, Dockerfile build, Railway MySQL); GitHub Actions CI
 
@@ -32,6 +33,7 @@ Run from the repo root unless noted. `./mvnw verify` needs Docker running (Testc
 | Database | compose MySQL or Testcontainers | Railway MySQL |
 | PayPal | sandbox | sandbox (never live) |
 | Secrets from | process env (`.env` for compose) | Railway service variables |
+| Firebase | `spring-boot:test-run` and tests use a fake verifier (no project); `spring-boot:run` needs `FIREBASE_PROJECT_ID` + `FIREBASE_SERVICE_ACCOUNT_JSON` | `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ADMIN_FIREBASE_UIDS` (Railway variables) |
 | Deploys when | — | push to `main` (Railway GitHub integration), in parallel with CI; Railway does not wait for CI (see README "Deploy") |
 
 - CI: `.github/workflows/ci.yml` — backend `./mvnw -B verify`; mobile `flutter analyze` + `flutter test`.

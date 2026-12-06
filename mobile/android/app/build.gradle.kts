@@ -24,7 +24,8 @@ android {
         applicationId = "dev.payday.payday"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // FlutterFire requires API level 24+ (firebase.google.com/docs/flutter/setup)
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

@@ -5,9 +5,19 @@ A creator revenue-share app. A platform admin pays out creators' earnings in one
 Monorepo: `backend/` (Java 21, Spring Boot 4, MySQL 8, Flyway) and `mobile/` (Flutter, Firebase).
 
 ## What works now
-- Backend skeleton with `GET /actuator/health` (only health exposed, no details), tested against a real MySQL 8.4 container.
-- Flutter app skeleton (default template).
-- CI: backend `./mvnw verify`, mobile `flutter analyze` + `flutter test`.
+- Sign-in (slice 1): the Flutter app signs in with Firebase email + password (accounts are created in the Firebase console; no in-app sign-up) and shows who the backend says you are.
+- The backend trusts only a Firebase ID token verified with the Admin SDK, including the revocation and disabled-account check. ADMIN is decided on every request from the `ADMIN_FIREBASE_UIDS` allowlist; everyone else is CREATOR.
+- `GET /actuator/health` (only health exposed, no details).
+- CI: backend `./mvnw verify` (tests against a real MySQL 8.4 container), mobile `flutter analyze` + `flutter test`.
+
+## API
+Every `/api` call needs `Authorization: Bearer <Firebase ID token>`. Errors always look like `{ "error": { "code": "SNAKE_CASE", "message": "..." } }`.
+
+| Route | Who | 200 | Errors |
+| --- | --- | --- | --- |
+| `GET /api/me` | any signed-in user | `{ "id": 1, "email": "a@example.com", "role": "CREATOR" }` | 401 `UNAUTHENTICATED` / `TOKEN_INVALID` / `TOKEN_EXPIRED` / `TOKEN_REVOKED` / `USER_DISABLED`; 503 `AUTH_UNAVAILABLE` (Firebase could not be reached) or `SERVICE_UNAVAILABLE` (database unreachable) |
+| `GET /api/admin/users` | ADMIN | `[{ "id", "email": "a***@example.com", "role", "createdAt" }]` (emails masked) | as above, plus 403 `FORBIDDEN` |
+| `GET /actuator/health` | anyone | `{"status":"UP"}` | — |
 
 ## Run it
 Requirements: JDK 21+, Docker, Flutter 3.29.
@@ -16,16 +26,34 @@ Requirements: JDK 21+, Docker, Flutter 3.29.
 # backend tests (starts a MySQL container via Testcontainers)
 cd backend && ./mvnw verify
 
-# backend dev server with a throwaway MySQL container
+# backend dev server with a throwaway MySQL container and a FAKE token verifier (test classpath only):
+# tokens look like ok:<uid>:<email>; anything else is rejected
 cd backend && ./mvnw spring-boot:test-run
 curl http://localhost:8080/actuator/health
+curl -H "Authorization: Bearer ok:demo-uid:demo@example.com" http://localhost:8080/api/me
 
-# mobile
+# mobile (talks to the Railway backend unless API_BASE_URL is set)
 cd mobile && flutter test && flutter run
+cd mobile && flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080   # Android emulator → local backend
 ```
 
 ## Configuration
-Copy `.env.example` to `.env` and fill in the values. `docker compose up -d` starts a local MySQL from it; the backend reads `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` and `PORT` from the environment.
+Copy `.env.example` to `.env` and fill in the values. `docker compose up -d` starts a local MySQL from it. The backend reads from the environment:
+
+| Variable | What |
+| --- | --- |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | MySQL |
+| `PORT` | HTTP port (default 8080) |
+| `FIREBASE_PROJECT_ID` | Firebase project id. Required outside tests: without it there is no token verifier and the app refuses to start |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | the whole service-account key JSON (Firebase console → Project settings → Service accounts → Generate new private key). Secret: environment variable only, never committed or logged |
+| `ADMIN_FIREBASE_UIDS` | comma-separated Firebase UIDs that are ADMIN; everyone else is CREATOR. Re-read on every request (change it and redeploy to promote or demote) |
+
+## Firebase setup
+1. Create a Firebase project; in Authentication → Sign-in method enable **Email/Password**.
+2. Create the accounts in Authentication → Users (one admin, creators). Put the admin's UID in `ADMIN_FIREBASE_UIDS`.
+   **Then turn off self-registration:** Authentication → Settings → User actions → untick "Enable create (sign-up)". Leaving the app without a sign-up screen does not stop sign-ups: with Email/Password enabled, anyone holding the public API key from `google-services.json` can create an account through Firebase's REST API, and the backend would accept that account's tokens as a CREATOR. With sign-up off, only accounts you create can sign in.
+3. Generate a service-account key and paste its JSON into the backend's `FIREBASE_SERVICE_ACCOUNT_JSON` variable; set `FIREBASE_PROJECT_ID`.
+4. In `mobile/`: `flutterfire configure --platforms=android` writes `lib/firebase_options.dart` and `android/app/google-services.json`. These hold client identifiers, not secrets; restrict the Android API key to the app's package in the Google Cloud console.
 
 ## Deploy (Railway)
 One Railway project with two services: **MySQL** (Railway template) and **backend** (this GitHub repo).
@@ -41,9 +69,14 @@ Backend service variables (reference the MySQL service; Railway's own `MYSQL_URL
 DB_URL=jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}
 DB_USERNAME=${{MySQL.MYSQLUSER}}
 DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}
+FIREBASE_PROJECT_ID=<project id>
+FIREBASE_SERVICE_ACCOUNT_JSON=<service-account key JSON>
+ADMIN_FIREBASE_UIDS=<admin uid>[,<admin uid>]
 ```
-Railway sets `PORT` itself. Check: `curl -i https://<domain>/actuator/health` → `200 {"status":"UP"}`.
+Railway sets `PORT` itself. Check: `curl -i https://<domain>/actuator/health` → `200 {"status":"UP"}`; `curl -i https://<domain>/api/me` → `401` `UNAUTHENTICATED`.
 
 ## Known limitations
-- Skeleton only: no login, earnings or payouts yet.
+- Sign-in and "who am I" only: no earnings or payouts yet.
+- No in-app sign-up or password reset; accounts are made in the Firebase console.
+- Android only for now (`flutterfire configure` is run for Android).
 - PayPal is sandbox only.

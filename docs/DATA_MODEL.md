@@ -3,7 +3,9 @@
 <!-- Entities, relationships, ownership and invariants. Attributes are added per slice in Plan Mode;
      once a Flyway migration creates a table, the migration is the only source of truth for columns. -->
 
-Schema files: `backend/src/main/resources/db/migration/V*__*.sql` (Flyway). None yet (slice 0).
+Schema files: `backend/src/main/resources/db/migration/V*__*.sql` (Flyway). `V1__create_users.sql` (slice 1) creates `users` (`firebase_uid` unique, `email`, `role`); PayPal email and FCM token come with their own migrations later.
+
+Roles: `users.role` is not a source of truth. It is recomputed on every authenticated request from the `ADMIN_FIREBASE_UIDS` allowlist (ADMIN if listed, else CREATOR) and stored as a record of the last value; removing a UID from the list demotes it on its next request. A user row is created on the first authenticated request (concurrent first requests still produce one row).
 
 ## Entities
 | Entity | What it is | Owned by |

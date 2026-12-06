@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "871734030634",
+    "project_id": "payday-45542",
+    "storage_bucket": "payday-45542.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:871734030634:android:5e9e20a35779b9d2076e53",
+        "android_client_info": {
+          "package_name": "dev.payday.payday"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1CuDsGcQl4ZhmwWhKNU5dEeoiHIr8H4U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

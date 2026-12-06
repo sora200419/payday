@@ -16,6 +16,11 @@ public class ApiExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+	@ExceptionHandler(ApiException.class)
+	ResponseEntity<ApiError> business(ApiException e) {
+		return respond(e.code());
+	}
+
 	@ExceptionHandler(NoResourceFoundException.class)
 	ResponseEntity<ApiError> notFound() {
 		return respond(ErrorCode.NOT_FOUND);

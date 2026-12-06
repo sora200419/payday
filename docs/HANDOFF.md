@@ -17,11 +17,13 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 | Firebase project | `payday-45542`; Email/Password on; "Enable create (sign-up)" off; accounts admin@, creator1@, creator2@gmail.com; Railway variables `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `ADMIN_FIREBASE_UIDS` set by the user |
 
 ## 2. In progress
-- Slice 2 plan is committed (`PLAN.md`, split into 2a backend / 2b Flutter) on branch `feat/slice-2a-earnings-api`. No 2a code written yet. PR 3 (slice 1 handoff) is merged (`676cfa5`).
+- Slice 2 plan is committed (`PLAN.md`, split into 2a backend / 2b Flutter) on branch `feat/slice-2a-earnings-api`. PR 3 (slice 1 handoff) is merged (`676cfa5`).
+- **2a step 1 done** (migration V2, `Earning*`, `EarningService.create`, admin + `/api/me/earnings` controllers, `EarningApiTest` with 10 tests). `cd backend && ./mvnw -B verify` → exit 0, 55 tests (45 + 10), 0 failures, 0 errors. Not yet in place by design: validation, strict JSON, `VALIDATION_FAILED`, query-param type error handler (a bad `?creatorId=abc` is still a 500, and a bad amount string a 500), deadlock retry, 503 mapping, IDOR/path tests, guard-removal proofs. The tests were written before the code but the red run was only a compile failure; the guard-removal runs in step 5 are what prove they catch bugs.
+- Step 1 choices the plan did not spell out: `ApiException(ErrorCode)` in `dev.payday.error` for business errors (409/422); admin view includes `createdBy` (the plan says only the creator view hides it); `creatorId` is a nullable `Long` in the request until step 2 adds validation.
 - No other uncommitted work. `FlutterFire CLI 1.5.0` is installed globally (`%LOCALAPPDATA%\Pub\Cache\bin`, not on the bash PATH; call `flutterfire.bat`).
 
 ## 3. Next
-1. Slice 2a, step 1 of `PLAN.md` ("2a 内部顺序"): migration V2 + `Earning*` entity/service/controllers + happy-path tests. Tests first. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
+1. Slice 2a, step 2 of `PLAN.md` ("2a 内部顺序"): validation + strict inbound JSON + error codes. Write `JsonStrictnessScopeTest` (a) first and watch it fail before adding `StrictRequestJsonConfig`. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
 2. Design choices the plan does not settle: stop and ask the user, do not decide.
 3. Not yet re-checked: `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`); the deploy of PR 2 was not separately verified.
 

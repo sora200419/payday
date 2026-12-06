@@ -13,6 +13,8 @@ public enum ErrorCode {
 	FORBIDDEN(HttpStatus.FORBIDDEN, "You do not have access to this resource."),
 	BAD_REQUEST(HttpStatus.BAD_REQUEST, "The request could not be processed."),
 	NOT_FOUND(HttpStatus.NOT_FOUND, "Not found."),
+	EARNING_CONFLICT(HttpStatus.CONFLICT, "An earning with this reference already exists with different details."),
+	CREATOR_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY, "No creator with this id."),
 	METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed."),
 	SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable. Try again shortly."),
 	AUTH_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Sign-in could not be checked right now. Try again shortly."),

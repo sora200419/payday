@@ -184,7 +184,7 @@ AdminEarningView 多 `creatorId, reference`；创作者视图不含 `createdBy`�
 ### 完成标准与验证命令
 1. `cd mobile && flutter analyze; echo "exit=$?"` → No issues；`flutter test; echo "exit=$?"` → All passed（22 + 新增）。
 2. `ecc:flutter-review` 或 `harness-review`（身份/个人数据路径：只显示自己的数据）。
-3. 一个 commit → PR → CI 绿；合并由用户做。
+3. 一个 PR（合并时 squash 成一个 commit）→ CI 绿；合并由用户做。
 4. 用户在模拟器或真机上看一次列表（真机全流程测试按用户决定仍可延后）。
 5. 更新 `docs/HANDOFF.md`（同 2a 的五项）。
 

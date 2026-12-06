@@ -11,9 +11,12 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Slice 2a step 1: the earnings happy path end to end (real port, security chain, MySQL container, fake verifier, fixed
  * clock). Validation, strict JSON, concurrency and IDOR cases come in later steps.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = "payday.admin-uids=" + EarningApiTest.ADMIN_UID)
@@ -276,6 +280,161 @@ class EarningApiTest {
 		assertThat(filtered.get(0).path("creatorId").asLong()).isEqualTo(a);
 		assertThat(filtered.get(0).path("reference").asString()).isEqualTo(refA);
 		assertThat(all.size()).isGreaterThanOrEqualTo(2);
+	}
+
+	// --- step 2: validation ---
+
+	private HttpResponse<String> raw(String jsonBody) throws Exception {
+		signIn(adminToken());
+		return send("POST", "/api/admin/earnings", jsonBody, adminToken());
+	}
+
+	private void assertRejected(HttpResponse<String> response, int status, String code, String field) {
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
+		JsonNode error = json(response).path("error");
+		assertThat(error.path("code").asString()).isEqualTo(code);
+		if (field == null) {
+			assertThat(error.has("field")).as(response.body()).isFalse();
+		}
+		else {
+			assertThat(error.path("field").asString()).isEqualTo(field);
+		}
+	}
+
+	@Test
+	void badAmountsAreRejectedWithTheFieldNameButNotTheValue() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		for (String amount : new String[] { "0", "0.00", "-1", "1.005", "1,50", "1e3", " 1", "1 ", "", "1.", ".5", "01",
+				"00", "1000000.01", "9999999" }) {
+			HttpResponse<String> response = create(creator, newReference(), "2026-01", amount, null);
+			assertRejected(response, 400, "VALIDATION_FAILED", "amount");
+			if (!amount.isBlank()) {
+				assertThat(response.body()).as("the value must not be echoed").doesNotContain(amount);
+			}
+		}
+		assertThat(rowsFor(creator)).isZero();
+	}
+
+	@Test
+	void amountBoundariesAreAccepted() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		for (String amount : new String[] { "1000000.00", "1000000", "0.01", "999999.99" }) {
+			HttpResponse<String> response = create(creator, newReference(), "2026-01", amount, null);
+			assertThat(response.statusCode()).as(amount + " " + response.body()).isEqualTo(201);
+		}
+	}
+
+	@Test
+	void onlyUppercaseUsdIsAccepted() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		for (String currency : new String[] { "usd", "EUR", "Usd", "", "USD " }) {
+			HttpResponse<String> response = raw("{\"creatorId\":" + creator + ",\"reference\":\"" + newReference()
+					+ "\",\"period\":\"2026-01\",\"amount\":\"1.00\",\"currency\":\"" + currency + "\"}");
+			assertRejected(response, 400, "VALIDATION_FAILED", "currency");
+		}
+		HttpResponse<String> missing = raw("{\"creatorId\":" + creator + ",\"reference\":\"" + newReference()
+				+ "\",\"period\":\"2026-01\",\"amount\":\"1.00\"}");
+		assertRejected(missing, 400, "VALIDATION_FAILED", "currency");
+	}
+
+	@Test
+	void badPeriodsAreRejectedAndTheEarliestIsAccepted() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		for (String period : new String[] { "2026-13", "2026-00", "2026-1", "2019-12", "2026/01", "202601", "26-01",
+				"2026-01-01", "", "2027-01" }) {
+			assertRejected(create(creator, newReference(), period, "1.00", null), 400, "VALIDATION_FAILED", "period");
+		}
+		assertThat(create(creator, newReference(), "2020-01", "1.00", null).statusCode()).isEqualTo(201);
+		assertThat(create(creator, newReference(), "2026-01", "1.00", null).statusCode()).isEqualTo(201);
+	}
+
+	@Test
+	void referenceIsCaseSensitiveAndLimitedToTheAllowedCharacters() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		String suffix = UUID.randomUUID().toString();
+		assertThat(create(creator, "Nov-A-" + suffix, "2026-01", "1.00", null).statusCode()).isEqualTo(201);
+		assertThat(create(creator, "nov-a-" + suffix, "2026-01", "1.00", null).statusCode()).isEqualTo(201);
+		assertThat(rowsFor(creator)).isEqualTo(2);
+
+		for (String reference : new String[] { "a b", "a/b", "a".repeat(65), "", "é", "a\\n" }) {
+			assertRejected(create(creator, reference, "2026-01", "1.00", null), 400, "VALIDATION_FAILED", "reference");
+		}
+		assertThat(create(creator, "a".repeat(64), "2026-01", "1.00", null).statusCode()).isEqualTo(201);
+		assertThat(create(creator, "A.b_c-9", "2026-01", "1.00", null).statusCode()).isEqualTo(201);
+	}
+
+	@Test
+	void noteIsTrimmedBlankBecomesNullAndLengthIsCountedInCodePoints() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+
+		long trimmed = json(create(creator, newReference(), "2026-01", "1.00", "  x  ")).path("id").asLong();
+		long blank = json(create(creator, newReference(), "2026-01", "1.00", "   ")).path("id").asLong();
+		String twoHundredEmoji = "😀".repeat(200);
+		long longest = json(create(creator, newReference(), "2026-01", "1.00", twoHundredEmoji)).path("id").asLong();
+
+		assertThat(earnings.findById(trimmed).orElseThrow().getNote()).isEqualTo("x");
+		assertThat(earnings.findById(blank).orElseThrow().getNote()).isNull();
+		assertThat(earnings.findById(longest).orElseThrow().getNote()).isEqualTo(twoHundredEmoji);
+
+		assertRejected(create(creator, newReference(), "2026-01", "1.00", twoHundredEmoji + "😀"), 400,
+				"VALIDATION_FAILED", "note");
+		assertRejected(create(creator, newReference(), "2026-01", "1.00", "a\\u0000b"), 400, "VALIDATION_FAILED",
+				"note");
+		assertRejected(create(creator, newReference(), "2026-01", "1.00", "a\\nb"), 400, "VALIDATION_FAILED", "note");
+	}
+
+	@Test
+	void trimmedNoteIsWhatIdempotencyComparesSoPaddedReplayIsTheSameRequest() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		String reference = newReference();
+		HttpResponse<String> first = create(creator, reference, "2026-01", "1.00", "x");
+
+		HttpResponse<String> replay = create(creator, reference, "2026-01", "1.00", "  x ");
+
+		assertThat(replay.statusCode()).as(replay.body()).isEqualTo(200);
+		assertThat(json(replay).path("id").asLong()).isEqualTo(json(first).path("id").asLong());
+	}
+
+	@Test
+	void badRequestBodiesAreRejectedAsBadRequest() throws Exception {
+		long creator = signIn(creatorToken(newUid()));
+		String rest = ",\"reference\":\"" + newReference()
+				+ "\",\"period\":\"2026-01\",\"amount\":\"1.00\",\"currency\":\"USD\"}";
+
+		// number, string, decimal and boolean where a long is required, a number where a string is required
+		for (String creatorId : new String[] { "\"" + creator + "\"", creator + ".5", creator + ".0", "true" }) {
+			assertRejected(raw("{\"creatorId\":" + creatorId + rest), 400, "BAD_REQUEST", null);
+		}
+		assertRejected(raw("{\"creatorId\":" + creator + ",\"reference\":7,\"period\":\"2026-01\","
+				+ "\"amount\":\"1.00\",\"currency\":\"USD\"}"), 400, "BAD_REQUEST", null);
+		// duplicate key, unknown field, malformed JSON, empty body
+		assertRejected(raw("{\"creatorId\":" + creator + ",\"creatorId\":" + creator + rest), 400, "BAD_REQUEST", null);
+		assertRejected(raw("{\"creatorId\":" + creator + rest.replace("}", ",\"extra\":1}")), 400, "BAD_REQUEST", null);
+		assertRejected(raw("{\"creatorId\":" + creator + rest.substring(0, 20)), 400, "BAD_REQUEST", null);
+		assertRejected(raw(""), 400, "BAD_REQUEST", null);
+		assertThat(rowsFor(creator)).isZero();
+	}
+
+	@Test
+	void missingZeroOrNegativeCreatorIdIsAValidationFailure() throws Exception {
+		String rest = ",\"reference\":\"" + newReference()
+				+ "\",\"period\":\"2026-01\",\"amount\":\"1.00\",\"currency\":\"USD\"}";
+
+		for (String prefix : new String[] { "{\"creatorId\":0", "{\"creatorId\":-1", "{\"creatorId\":null", "{\"x\":0" }) {
+			String body = prefix.equals("{\"x\":0") ? "{" + rest.substring(1) : prefix + rest;
+			assertRejected(raw(body), 400, "VALIDATION_FAILED", "creatorId");
+		}
+	}
+
+	@Test
+	void aNonNumericQueryParameterIsABadRequestNotAServerError(CapturedOutput output) throws Exception {
+		signIn(adminToken());
+
+		for (String value : new String[] { "abc", "1.5" }) {
+			HttpResponse<String> response = send("GET", "/api/admin/earnings?creatorId=" + value, null, adminToken());
+			assertRejected(response, 400, "BAD_REQUEST", null);
+		}
+		assertThat(output.getAll()).doesNotContain("Unhandled");
 	}
 
 }

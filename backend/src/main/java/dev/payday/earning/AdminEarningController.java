@@ -1,6 +1,7 @@
 package dev.payday.earning;
 
 import dev.payday.auth.AuthenticatedUser;
+import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.data.domain.Sort;
@@ -42,7 +43,7 @@ public class AdminEarningController {
 	/** 201 for a new earning, 200 when the same request was already recorded. */
 	@PostMapping("/api/admin/earnings")
 	ResponseEntity<AdminEarningView> create(@AuthenticationPrincipal AuthenticatedUser admin,
-			@RequestBody CreateEarningRequest request) {
+			@Valid @RequestBody CreateEarningRequest request) {
 		EarningService.Result result = service.create(admin.id(), request);
 		return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
 				.body(AdminEarningView.of(result.earning()));

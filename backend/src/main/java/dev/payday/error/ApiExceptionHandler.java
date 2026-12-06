@@ -4,10 +4,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** Maps errors raised inside controllers to the one error shape. Auth errors are written by the security layer. */
@@ -18,7 +22,30 @@ public class ApiExceptionHandler {
 
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<ApiError> business(ApiException e) {
-		return respond(e.code());
+		return respond(e.code(), e.field());
+	}
+
+	/** Bean Validation failed: report the (alphabetically first) field name, never the value. */
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	ResponseEntity<ApiError> invalidFields(MethodArgumentNotValidException e) {
+		String field = e.getBindingResult().getFieldErrors().stream()
+				.map(FieldError::getField)
+				.sorted()
+				.findFirst()
+				.orElse(null);
+		return respond(ErrorCode.VALIDATION_FAILED, field);
+	}
+
+	/** Unreadable body: bad JSON, number where a string is required, unknown or duplicate field. Fixed message. */
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	ResponseEntity<ApiError> unreadableBody() {
+		return respond(ErrorCode.BAD_REQUEST);
+	}
+
+	/** {@code ?creatorId=abc}: not an {@link ErrorResponse}, so without this it would fall through to the 500. */
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ResponseEntity<ApiError> badParameterType() {
+		return respond(ErrorCode.BAD_REQUEST);
 	}
 
 	@ExceptionHandler(NoResourceFoundException.class)
@@ -45,8 +72,14 @@ public class ApiExceptionHandler {
 	}
 
 	private static ResponseEntity<ApiError> respond(ErrorCode code) {
+		return respond(code, null);
+	}
+
+	private static ResponseEntity<ApiError> respond(ErrorCode code, String field) {
 		// Explicit content type: the error body must not depend on the request's Accept header.
-		return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(ApiError.of(code));
+		return ResponseEntity.status(code.status())
+			.contentType(MediaType.APPLICATION_JSON)
+			.body(ApiError.of(code, field));
 	}
 
 }

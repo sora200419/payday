@@ -12,6 +12,7 @@ public enum ErrorCode {
 	USER_DISABLED(HttpStatus.UNAUTHORIZED, "This account is disabled."),
 	FORBIDDEN(HttpStatus.FORBIDDEN, "You do not have access to this resource."),
 	BAD_REQUEST(HttpStatus.BAD_REQUEST, "The request could not be processed."),
+	VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "One or more fields are invalid."),
 	NOT_FOUND(HttpStatus.NOT_FOUND, "Not found."),
 	EARNING_CONFLICT(HttpStatus.CONFLICT, "An earning with this reference already exists with different details."),
 	CREATOR_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY, "No creator with this id."),

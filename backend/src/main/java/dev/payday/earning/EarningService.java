@@ -8,6 +8,7 @@ import dev.payday.user.UserRepository;
 import dev.payday.user.UserService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.YearMonth;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +24,11 @@ public class EarningService {
 	public record Result(Earning earning, boolean created) {
 	}
 
+	/** Earlier periods are treated as input mistakes (demo project). */
+	static final YearMonth EARLIEST_PERIOD = YearMonth.of(2020, 1);
+	static final BigDecimal MAX_AMOUNT = new BigDecimal("1000000.00");
+	private static final int NOTE_MAX_CODE_POINTS = 200;
+
 	private final EarningRepository earnings;
 	private final UserRepository users;
 	private final UserService userService;
@@ -36,12 +42,22 @@ public class EarningService {
 	}
 
 	public Result create(long adminId, CreateEarningRequest request) {
+		// Field format is already checked by Bean Validation (the amount has at most 2 decimals, so setScale cannot round).
+		BigDecimal amount = new BigDecimal(request.amount()).setScale(2);
+		if (amount.signum() <= 0 || amount.compareTo(MAX_AMOUNT) > 0) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "amount");
+		}
+		YearMonth period = YearMonth.parse(request.period());
+		if (period.isBefore(EARLIEST_PERIOD) || period.isAfter(YearMonth.now(clock))) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "period");
+		}
+		String note = normalizeNote(request.note());
+
 		User creator = users.findById(request.creatorId())
 				.filter(u -> userService.roleFor(u.getFirebaseUid()) == Role.CREATOR)
 				.orElseThrow(() -> new ApiException(ErrorCode.CREATOR_NOT_FOUND));
-		Earning candidate = new Earning(creator.getId(), request.reference(), request.period(),
-				new BigDecimal(request.amount()).setScale(2), request.currency(), request.note(), adminId,
-				clock.instant());
+		Earning candidate = new Earning(creator.getId(), request.reference(), request.period(), amount,
+				request.currency(), note, adminId, clock.instant());
 
 		Earning existing = earnings.findByCreatorIdAndReference(creator.getId(), request.reference()).orElse(null);
 		if (existing == null) {
@@ -57,6 +73,22 @@ public class EarningService {
 			throw new ApiException(ErrorCode.EARNING_CONFLICT);
 		}
 		return new Result(existing, false);
+	}
+
+	/** Trims; blank becomes null; at most 200 code points (MySQL counts characters); no control characters. */
+	private static String normalizeNote(String note) {
+		if (note == null) {
+			return null;
+		}
+		String trimmed = note.strip();
+		if (trimmed.isEmpty()) {
+			return null;
+		}
+		if (trimmed.codePointCount(0, trimmed.length()) > NOTE_MAX_CODE_POINTS
+				|| trimmed.codePoints().anyMatch(Character::isISOControl)) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "note");
+		}
+		return trimmed;
 	}
 
 }

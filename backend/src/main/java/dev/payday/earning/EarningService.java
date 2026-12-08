@@ -9,16 +9,24 @@ import dev.payday.user.UserService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.YearMonth;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 
 /**
  * Records earnings. Not one transaction on purpose (same pattern as {@code UserService.syncFromToken}): when two
  * identical requests race, the loser's insert fails on the {@code (creator_id, reference)} unique key in its own
- * transaction and we re-read the winner's row in a new one, so exactly one row exists.
+ * transaction and we re-read the winner's row in a new one, so exactly one row exists. A lock conflict (deadlock, lock
+ * wait timeout) retries the whole create once; any other database failure, or a second lock conflict, is a 503.
  */
 @Service
 public class EarningService {
+
+	private static final Logger log = LoggerFactory.getLogger(EarningService.class);
 
 	/** {@code created} is false when the request was a replay of an earlier identical one. */
 	public record Result(Earning earning, boolean created) {
@@ -53,6 +61,27 @@ public class EarningService {
 		}
 		String note = normalizeNote(request.note());
 
+		try {
+			try {
+				return record(adminId, request, amount, note);
+			}
+			catch (PessimisticLockingFailureException lock) {
+				// Deadlock or lock wait timeout: the insert was rolled back and the unique key prevents a duplicate, so
+				// running the whole lookup-insert once more is safe. Class name only: messages can carry SQL.
+				log.warn("Earning create hit a lock conflict, retrying once: {}", lock.getClass().getName());
+				return record(adminId, request, amount, note);
+			}
+		}
+		catch (DataAccessException | TransactionException e) {
+			// TransactionException: a real outage surfaces as CannotCreateTransactionException (JpaTransactionManager
+			// cannot open the connection), which is not a DataAccessException.
+			log.error("Earning create failed in the database: {}", e.getClass().getName());
+			throw new ApiException(ErrorCode.SERVICE_UNAVAILABLE);
+		}
+	}
+
+	/** Look up, insert, and on a unique-key race re-read the winner's row (each repository call is its own transaction). */
+	private Result record(long adminId, CreateEarningRequest request, BigDecimal amount, String note) {
 		User creator = users.findById(request.creatorId())
 				.filter(u -> userService.roleFor(u.getFirebaseUid()) == Role.CREATOR)
 				.orElseThrow(() -> new ApiException(ErrorCode.CREATOR_NOT_FOUND));

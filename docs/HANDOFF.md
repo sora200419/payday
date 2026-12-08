@@ -1,4 +1,4 @@
-# Handoff (written 2026-12-06, end of slice 1)
+# Handoff (written 2026-12-06, end of slice 1; updated 2026-12-09 after 2a step 3)
 
 Read this first in a new session, then run the commands under "Next" to confirm the state before changing anything. Nothing below is a substitute for running them.
 
@@ -20,6 +20,10 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - Slice 2 plan is committed (`PLAN.md`, split into 2a backend / 2b Flutter) on branch `feat/slice-2a-earnings-api`. PR 3 (slice 1 handoff) is merged (`676cfa5`).
 - **2a step 1 done** (migration V2, `Earning*`, `EarningService.create`, admin + `/api/me/earnings` controllers, `EarningApiTest` with 10 tests). `cd backend && ./mvnw -B verify` → exit 0, 55 tests (45 + 10), 0 failures, 0 errors. Left for later steps (validation and strict JSON were added in step 2): deadlock retry, 503 mapping, IDOR/path tests, guard-removal proofs. The tests were written before the code but the red run was only a compile failure; the guard-removal runs in step 5 are what prove they catch bugs.
 - **2a step 2 done** (validation, strict inbound JSON, error codes). `cd backend && ./mvnw -B verify` → exit 0, 71 tests (55 + 16), 0 failures, 0 errors. `JsonStrictnessScopeTest` (a) was run first and failed on the assertion (server answered 201 for `amount: 12.5` and for an unknown `status` field); it passed after `StrictRequestJsonConfig` was added. Done: `VALIDATION_FAILED` with `field`, strict mapper on the MVC server converter only, explicit handlers for `HttpMessageNotReadableException`, `MethodArgumentNotValidException` and `MethodArgumentTypeMismatchException`, UTC period window, amount range, note normalisation, UTC-boundary unit test. Choices are in `docs/DECISIONS.md`.
+- **2a step 3 done (2026-12-09)** (concurrency, lock-conflict retry, database down on insert). `cd backend && ./mvnw -B verify` → exit 0, 77 tests (71 + 6), 0 failures, 0 errors, 0 "Unhandled" and 0 "generated security password" lines. New tests:
+  - `EarningServiceConcurrencyTest` (2, 20 rounds each, two threads behind one `CountDownLatch`): `twoIdenticalCreatesAtOnceMakeOneRowAndBothGetIt`, `twoCreatesWithTheSameReferenceButDifferentAmountsMakeOneRowAndOneConflict`. They passed before the change too (the re-read exists since step 1); each also asserts the unique key was really hit at least once (`DECISIONS.md` item 9). Passed in 5 of 5 runs.
+  - `EarningDatabaseFailureTest` (4): `oneLockConflictOnInsertIsRetriedOnceAndTheEarningIsCreated`, `twoLockConflictsInARowAreA503AndNothingIsStored`, `databaseUnreachableOnInsertIsA503WithoutARetry`, `connectionThatCannotBeOpenedForTheInsertIsA503`. Red run before the change: all 4 failed on the assertion (`expected: 503/201 but was: 500`, log `Unhandled ...CannotAcquireLockException` etc.); green after.
+  - Code: `EarningService.create` retries the whole lookup-insert once on `PessimisticLockingFailureException`; a second one, or any `DataAccessException` / `TransactionException`, is 503 `SERVICE_UNAVAILABLE` with the class name logged (`DECISIONS.md` item 8). README API row updated.
 - **Decided by the user (2026-12-06), recorded in `DECISIONS.md` items 6 and 7:**
   - Plan test (c) (Boot `RestClient.Builder` stays lenient) is NOT written in 2a and no dependency is added now. It is a **required test in slice 3**, the slice that first makes an outbound PayPal call (`BRIEF.md` only says "Slice 3–4: payouts + webhooks"; `CLAUDE.md` says WireMock for PayPal is added in slice 3). Slice 3 adds the RestClient dependency with the PayPal client, then writes (c) with `MockRestServiceServer` returning JSON with unknown fields. Slice 3's plan must list it as a to-do. Only (b) exists today.
   - `?creatorId=` with an empty value means "no filter" (200): accepted.
@@ -28,7 +32,7 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - No other uncommitted work. `FlutterFire CLI 1.5.0` is installed globally (`%LOCALAPPDATA%\Pub\Cache\bin`, not on the bash PATH; call `flutterfire.bat`).
 
 ## 3. Next
-1. Slice 2a, step 3 of `PLAN.md` ("2a 内部顺序"): concurrent creates (20 rounds), deadlock (`CannotAcquireLockException`) retry once then 503, database down on insert. Test (c) is settled (moved to slice 3), so nothing to ask first; start only when the user says go. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
+1. Slice 2a, step 4 of `PLAN.md` ("2a 内部顺序"): IDOR tests (`MyEarningsApiTest`: own rows only; `?creatorId=B`, `X-User-Id`, `X-Firebase-Uid` ignored; totals only own), creator → 403 on admin routes, admin removed from the allowlist → 403, and 3 path variants for the new route (`/API/admin/earnings` → 403, creator `/api/admin/earnings/` → 403, `/api/admin%2Fearnings` → 400). Start only when the user says go. Note the plan's time fallback (`PLAN.md` "时间兜底"): if 2a is not merged by 12-09, open a PR with steps 1–4 first and start 2b; ask the user. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
 2. Design choices the plan does not settle: stop and ask the user, do not decide.
 3. Not yet re-checked: `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`); the deploy of PR 2 was not separately verified.
 
@@ -42,7 +46,9 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - **The service-account key file is still in the user's Downloads folder**, and part of the file (`private_key_id`) appeared in a screenshot. Delete the file; rotate the key if in doubt.
 - Railway deploys in parallel with CI and does not wait for it.
 - Mobile Firebase is configured for Android only.
-- `harness-postmortem` has not been run. Candidates: Docker Desktop stopped mid-run; Firebase SDK final classes defeat Mockito (fixed by the `SdkCheck` seam).
+- **GET `/api/me/earnings` and `GET /api/admin/earnings` answer 500 `INTERNAL_ERROR` if the database fails after sign-in** (only `POST` maps database failures to 503; a database that is fully down is already caught by the auth filter with 503). Not in the plan; not fixed.
+- **Docker Desktop 4.99 failed to start on 2026-12-09** ("initializing Secrets Engine … rename engine.sock … The file cannot be accessed by the system"). The orphaned socket file `%LOCALAPPDATA%\docker-secrets-engine\engine.sock` cannot be deleted; with the user's OK the folder was renamed to `docker-secrets-engine.stale-20261209` and Docker then started. Older `.stale` and `.stale-20261206` folders show it happened before. Fix next time: quit Docker, rename that folder, start Docker.
+- `harness-postmortem` has not been run. Candidates: Docker Desktop stopped mid-run (and the stale `engine.sock` above); Firebase SDK final classes defeat Mockito (fixed by the `SdkCheck` seam).
 
 ## 5. Key decisions and why
 - **Firebase Auth, backend verifies the ID token only.** No passwords or sessions in our database; accounts are made in the Firebase console.

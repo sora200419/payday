@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.payday.earning.Earning;
 import dev.payday.earning.EarningRepository;
+import dev.payday.user.UserRepository;
+import dev.payday.user.UserService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -435,6 +439,94 @@ class EarningApiTest {
 			assertRejected(response, 400, "BAD_REQUEST", null);
 		}
 		assertThat(output.getAll()).doesNotContain("Unhandled");
+	}
+
+	// --- step 4: permissions and path variants ---
+
+	@Autowired
+	UserRepository users;
+
+	@Autowired
+	Clock clock;
+
+	private HttpResponse<String> sendWithoutToken(String method, String path, String body) throws Exception {
+		return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+			.timeout(Duration.ofSeconds(10))
+			.header("Content-Type", "application/json")
+			.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+			.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	private long earningsWithReference(String reference) {
+		return earnings.findAll().stream().filter(e -> e.getReference().equals(reference)).count();
+	}
+
+	@Test
+	void aCreatorIsForbiddenFromBothAdminEarningRoutesAndStoresNothing() throws Exception {
+		String token = creatorToken(newUid());
+		long self = signIn(token);
+		String reference = newReference();
+
+		assertRejected(send("POST", "/api/admin/earnings", body(self, reference, "2026-01", "5.00", null), token), 403,
+				"FORBIDDEN", null);
+		assertRejected(send("GET", "/api/admin/earnings", null, token), 403, "FORBIDDEN", null);
+		assertRejected(send("GET", "/api/admin/earnings?creatorId=" + self, null, token), 403, "FORBIDDEN", null);
+		assertThat(earningsWithReference(reference)).isZero();
+	}
+
+	@Test
+	void noTokenIsUnauthenticatedOnAllEarningRoutes() throws Exception {
+		String reference = newReference();
+
+		assertRejected(sendWithoutToken("POST", "/api/admin/earnings", body(1, reference, "2026-01", "5.00", null)), 401,
+				"UNAUTHENTICATED", null);
+		assertRejected(sendWithoutToken("GET", "/api/admin/earnings", null), 401, "UNAUTHENTICATED", null);
+		assertRejected(sendWithoutToken("GET", "/api/me/earnings", null), 401, "UNAUTHENTICATED", null);
+		assertThat(earningsWithReference(reference)).isZero();
+	}
+
+	/** The users row says ADMIN from when the uid was allowlisted; the allowlist no longer has it, so it is a creator. */
+	@Test
+	void anAdminRemovedFromTheAllowlistIsForbidden() throws Exception {
+		String formerAdmin = "former-admin-" + UUID.randomUUID();
+		new UserService(users, clock, formerAdmin).syncFromToken(formerAdmin, null);
+		long creator = signIn(creatorToken(newUid()));
+		String reference = newReference();
+		String token = "ok:" + formerAdmin;
+
+		assertRejected(send("POST", "/api/admin/earnings", body(creator, reference, "2026-01", "5.00", null), token), 403,
+				"FORBIDDEN", null);
+		assertRejected(send("GET", "/api/admin/earnings", null, token), 403, "FORBIDDEN", null);
+		assertThat(earningsWithReference(reference)).isZero();
+	}
+
+	/**
+	 * Three representatives of the slice 1 path-variant table for the new route (SecurityConfig is unchanged; the full
+	 * table is in AuthApiTest). Status codes are the ones measured in the plan; no response carries earning data.
+	 */
+	@Test
+	void pathVariantsOfTheAdminEarningRouteNeverReturnEarnings() throws Exception {
+		signIn(adminToken());
+		long creator = signIn(creatorToken(newUid()));
+		String reference = newReference();
+		assertThat(create(creator, reference, "2026-01", "5.00", null).statusCode()).isEqualTo(201);
+		String creatorToken = creatorToken(newUid());
+		signIn(creatorToken);
+
+		HttpResponse<String> upperCase = send("GET", "/API/admin/earnings", null, adminToken());
+		HttpResponse<String> trailingSlash = send("GET", "/api/admin/earnings/", null, creatorToken);
+		HttpResponse<String> encodedSlash = send("GET", "/api/admin%2Fearnings", null, adminToken());
+
+		assertRejected(upperCase, 403, "FORBIDDEN", null);
+		assertRejected(trailingSlash, 403, "FORBIDDEN", null);
+		// Tomcat rejects an encoded slash before Spring runs, so this body is not our error shape (known problem).
+		assertThat(encodedSlash.statusCode()).as(encodedSlash.body()).isEqualTo(400);
+		for (HttpResponse<String> response : List.of(upperCase, trailingSlash, encodedSlash)) {
+			assertThat(response.body()).as(response.request().uri().toString())
+				.doesNotContain(reference)
+				.doesNotContain("\"creatorId\"")
+				.doesNotContain("\"items\"");
+		}
 	}
 
 }

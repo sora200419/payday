@@ -2,6 +2,10 @@ package dev.payday.error;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -46,6 +50,17 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
 	ResponseEntity<ApiError> badParameterType() {
 		return respond(ErrorCode.BAD_REQUEST);
+	}
+
+	/**
+	 * The database is unreachable or busy during a read (the create flow maps its own failures in EarningService). Only
+	 * "unavailable" kinds: an integrity error is a bug and still falls through to 500. Class name only in the log.
+	 */
+	@ExceptionHandler({ TransientDataAccessException.class, DataAccessResourceFailureException.class,
+			RecoverableDataAccessException.class, CannotCreateTransactionException.class })
+	ResponseEntity<ApiError> databaseUnavailable(Exception e) {
+		log.error("Database unavailable: {}", e.getClass().getName());
+		return respond(ErrorCode.SERVICE_UNAVAILABLE);
 	}
 
 	@ExceptionHandler(NoResourceFoundException.class)

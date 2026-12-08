@@ -41,7 +41,8 @@ Run from the repo root unless noted. `./mvnw verify` needs Docker running (Testc
 
 ## Conventions
 - API errors: one shape, `{ "error": { "code": "SNAKE_CASE", "message": "..." } }`; codes listed in one Java enum.
-- Money: `BigDecimal` / `DECIMAL(19,2)` with currency next to it; never `float`/`double`.
+- Money: `BigDecimal` / `DECIMAL(19,2)` with currency next to it; never `float`/`double`. Amounts travel as JSON strings.
+- Request bodies are strict (unknown or duplicate fields, numbers for strings, floats for longs → 400), only on the MVC server converter (`StrictRequestJsonConfig`). Calls to external APIs use Boot's default lenient mapper; never register the strict mapper as a global bean.
 - Times stored in UTC (`TIMESTAMP(6)` / `Instant`).
 - Current user comes from the verified Firebase ID token only, never the request body.
 - Tests use a fixed `Clock`, never the real date.

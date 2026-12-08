@@ -28,8 +28,10 @@ Material 3 `ColorScheme.fromSeed` from the accent, light and dark (`mobile/lib/a
 | Sign in | 1 | button spinner, fields and button disabled | — | inline field validation; inline message ("Email or password is incorrect." never says which) |
 | Home (who am I) | 1 | centered spinner | — | message + Retry; a rejected token signs out to Sign in |
 | My earnings (creator) | 3, 6 | skeleton list | "No earnings yet" | retry banner |
-| Earnings entry (admin) | 2 | disabled submit | — | inline field errors |
+| Earnings entry (admin) | 2 | — | — | no screen: admins record earnings through `POST /api/admin/earnings` (user decision 2026-12-06; admin UI later, probably web) |
 | Payout batches (admin) | 4, 5 | skeleton list | "No batches yet" | retry banner; UNKNOWN shown as "needs manual check" |
+
+My earnings (built in slice 2b, API from 2a): one row per earning with period, `USD 12.50` and status; newest period first; totals (unpaid, paid) above the list. Amounts are shown exactly as the API's strings, never parsed into floating point. ADMIN sees one line of text instead of the list.
 
 ## Baseline
 - Works at phone width (375 logical px) without horizontal scroll.

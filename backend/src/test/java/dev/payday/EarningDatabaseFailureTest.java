@@ -2,6 +2,7 @@ package dev.payday;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.CannotCreateTransactionException;
 import tools.jackson.databind.json.JsonMapper;
@@ -162,6 +164,32 @@ class EarningDatabaseFailureTest {
 		assertStandard503(response);
 		verify(earnings, times(1)).saveAndFlush(any());
 		assertThat(rowsWith(reference)).isZero();
+		assertLogHasClassNameOnly(output, CannotCreateTransactionException.class);
+	}
+
+	/** Reads outside the create flow: the contract promises 503 for a database failure after sign-in, not 500. */
+	@Test
+	void creatorListIsA503WhenTheDatabaseFails(CapturedOutput output) throws Exception {
+		String token = "ok:creator-" + UUID.randomUUID();
+		signIn(token);
+		doThrow(new DataAccessResourceFailureException("Communications link failure; " + SECRET))
+			.when(earnings).findByCreatorId(anyLong(), any(Sort.class));
+
+		assertStandard503(send("GET", "/api/me/earnings", null, token));
+		assertLogHasClassNameOnly(output, DataAccessResourceFailureException.class);
+	}
+
+	@Test
+	void adminListIsA503WhenNoConnectionCanBeOpened(CapturedOutput output) throws Exception {
+		String admin = "ok:" + EarningServiceConcurrencyTest.ADMIN_UID;
+		signIn(admin);
+		CannotCreateTransactionException down = new CannotCreateTransactionException(
+				"Could not open JPA EntityManager for transaction", new IllegalStateException(SECRET));
+		doThrow(down).when(earnings).findAll(any(Sort.class));
+		doThrow(down).when(earnings).findByCreatorId(anyLong(), any(Sort.class));
+
+		assertStandard503(send("GET", "/api/admin/earnings", null, admin));
+		assertStandard503(send("GET", "/api/admin/earnings?creatorId=1", null, admin));
 		assertLogHasClassNameOnly(output, CannotCreateTransactionException.class);
 	}
 

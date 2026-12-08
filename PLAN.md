@@ -111,11 +111,11 @@ AdminEarningView 多 `creatorId, reference`；创作者视图不含 `createdBy`�
 - `backend/src/main/java/dev/payday/error/{ErrorCode,ApiError,ApiExceptionHandler}.java`（新码、`field`、校验异常、查询参数类型错误）
 
 ### 2a 内部顺序（每步结束：`./mvnw -B verify` 全绿 + commit 到分支 + 更新 `docs/HANDOFF.md`「进行中：第 N 步已完成，命令输出；下一步：第 N+1 步」= 换会话的断点）
-1. **迁移 + 实体 + 服务 + 正常路径**：V2、`Earning*`、`EarningService.create`（查→插→冲突重读）、两个 controller；测试：创建 201、重放 200、`12.5`/`12.50` 同一请求、改字段 409、我的列表、totals `"0.00"`、`createdAt` 往返。
-2. **校验 + 入站严格 JSON + 错误码**：`StrictRequestJsonConfig`（先写 `JsonStrictnessScopeTest` 的 (a)，在加配置前看到它失败）、Bean Validation、`VALIDATION_FAILED`/`EARNING_CONFLICT`/`CREATOR_NOT_FOUND`、`MethodArgumentTypeMismatchException` 处理；测试：金额/币种/period/时区边界/reference/note/请求体/`?creatorId=abc` 全部用例 + `JsonStrictnessScopeTest` (b)(c)。
-3. **并发、死锁重试、数据库宕机**：并发测试（20 轮）、`CannotAcquireLockException` 重试一次再 503、插入时宕机 503。
-4. **IDOR + 权限 + 路径变体**：IDOR 用例、creator 403、移出 allowlist 403；路径变体只留新路由的 3 条代表（`SecurityConfig` 未改，切片 1 已全量覆盖并本会话实测过）：`/API/admin/earnings` → 403，creator `/api/admin/earnings/` → 403，`/api/admin%2Fearnings` → 400。
-5. **守卫移除证明 + 文档 + DECISIONS**：守卫移除表、全部文档、`harness-review`、PR。
+1. ✔ **迁移 + 实体 + 服务 + 正常路径**：V2、`Earning*`、`EarningService.create`（查→插→冲突重读）、两个 controller；测试：创建 201、重放 200、`12.5`/`12.50` 同一请求、改字段 409、我的列表、totals `"0.00"`、`createdAt` 往返。
+2. ✔ **校验 + 入站严格 JSON + 错误码**（(c) 移到切片 3，见 DECISIONS 第 7 条）：`StrictRequestJsonConfig`（先写 `JsonStrictnessScopeTest` 的 (a)，在加配置前看到它失败）、Bean Validation、`VALIDATION_FAILED`/`EARNING_CONFLICT`/`CREATOR_NOT_FOUND`、`MethodArgumentTypeMismatchException` 处理；测试：金额/币种/period/时区边界/reference/note/请求体/`?creatorId=abc` 全部用例 + `JsonStrictnessScopeTest` (b)(c)。
+3. ✔ **并发、死锁重试、数据库宕机**：并发测试（20 轮）、`CannotAcquireLockException` 重试一次再 503、插入时宕机 503。
+4. ✔ **IDOR + 权限 + 路径变体**：IDOR 用例、creator 403、移出 allowlist 403；路径变体只留新路由的 3 条代表（`SecurityConfig` 未改，切片 1 已全量覆盖并本会话实测过）：`/API/admin/earnings` → 403，creator `/api/admin/earnings/` → 403，`/api/admin%2Fearnings` → 400。
+5. ✔（守卫移除、文档、DECISIONS；review 和 PR 见 HANDOFF）**守卫移除证明 + 文档 + DECISIONS**：守卫移除表、全部文档、`harness-review`、PR。
 
 **时间兜底**：里程碑 12-10。如果 **12-09** 2a 还没合并：先保住「创作者能在 App 里看到收入」——把已完成的第 1–4 步（至少 1、2、4：正常路径、校验、IDOR）开 PR 合并，2b 开工；剩下的（第 3 步未完部分、守卫移除、文档补全）作为紧接着的 PR 补上，并在 HANDOFF 已知问题里写明哪些还没证明。守卫移除不砍，只推后。
 - 复用：`AuthenticatedUser`、`UserService.roleFor`、`UserRepository`、`ClockConfig`、`ApiError.write`、`SecurityConfig` 的 `/api/admin/**` 规则（不改）
@@ -154,6 +154,28 @@ AdminEarningView 多 `creatorId, reference`；创作者视图不含 `createdBy`�
 | period 不晚于 UTC 当前月 | 时区边界 |
 | note 参与比较 | 改 note → 409 用例 |
 | reference 列 `utf8mb4_bin`（改成 `_ai_ci`，用一个临时 V2 副本） | 大小写用例 |
+
+**结果（2026-12-09 实测，17/17 证明；M16、M17 是 review 后补的）**：脚本 `guard_removal.py`（会话 scratchpad，不入库）每次只改一处 → 跑指定测试 → 从备份恢复 → `touch` → sha256 与改前一致（7 个文件全部 OK，`git status` 只有文档改动）。全部没有编译错误。
+
+| # | 去掉的守卫 | 失败的测试（原因） |
+| --- | --- | --- |
+| M01 | `StrictRequestJsonConfig` 整体（去掉 `@Configuration`） | `JsonStrictnessScopeTest` (a) 两个、`EarningApiTest.badRequestBodiesAreRejectedAsBadRequest`（400 → 201） |
+| M02 | 反向：`JsonMapperBuilderCustomizer` 让全局 mapper 拒绝未知字段 | `JsonStrictnessScopeTest.theGlobalJsonMapperBeanStaysLenient`（`UnrecognizedPropertyException`）。(c) 移到切片 3 |
+| M03 | `MethodArgumentTypeMismatchException` 处理器 | `aNonNumericQueryParameterIsABadRequestNotAServerError`（400 → 500） |
+| M04 | 唯一键冲突后的重读（改成直接抛出） | `EarningServiceConcurrencyTest` 两个 |
+| M05 | 锁冲突重试一次 | `oneLockConflictOnInsertIsRetriedOnceAndTheEarningIsCreated`（201 → 503） |
+| M06 | 503 映射里的 `TransactionException`（额外加的一行） | `connectionThatCannotBeOpenedForTheInsertIsA503` |
+| M07 | `creator_id` 改成取 query `creatorId` | `MyEarningsApiTest` 两个 |
+| M08 | `creator_id` 改成取 `X-User-Id` 头（额外加的一行） | `MyEarningsApiTest` 两个 |
+| M09 | admin 目标检查 | `unknownCreatorAndAdminTargetAreRejectedWith422`（422 → 201） |
+| M10 | 金额正则放宽成 `-?\d+(\.\d+)?` | `badAmountsAreRejectedWithTheFieldNameButNotTheValue`（400 → 500） |
+| M11 | 金额上限 | 同上 |
+| M12 | 币种只收 `USD`（放宽成任意 3 个字母） | `onlyUppercaseUsdIsAccepted` |
+| M13 | period 不晚于 UTC 当前月 | `EarningPeriodClockTest` 两个、`badPeriodsAreRejectedAndTheEarliestIsAccepted` |
+| M14 | note 参与幂等比较 | `sameReferenceWithDifferentContentIsAConflictAndChangesNothing`（409 → 200） |
+| M15 | reference 列 `utf8mb4_bin` → `utf8mb4_0900_ai_ci` | `referenceIsCaseSensitiveAndLimitedToTheAllowedCharacters`（201 → 200） |
+| M16 | 读接口的数据库不可用 → 503 处理器（review R1） | `creatorListIsA503WhenTheDatabaseFails`、`adminListIsA503WhenNoConnectionCanBeOpened`（503 → 500） |
+| M17 | 严格转换器同时改了输出（加 `INDENT_OUTPUT`）（review R5） | `responsesAreWrittenExactlyAsTheGlobalMapperWritesThem`（字节不同） |
 
 ### 文档（同一个 PR）
 `PLAN.md`（覆盖为切片 2，2a 打勾）、`docs/DATA_MODEL.md`（earnings 列、唯一键、幂等定义）、`docs/SECURITY.md`（IDOR、重放、数字强制转换、路径变体行 + 测试名）、`docs/DESIGN.md`（My earnings 屏状态）、`README.md`（新 API + curl 示例）、`CLAUDE.md` 约定（请求体严格模式）、`docs/HANDOFF.md`、`docs/DECISIONS.md`（见最后一节）。

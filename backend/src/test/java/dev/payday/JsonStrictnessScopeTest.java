@@ -2,6 +2,8 @@ package dev.payday;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.payday.earning.AdminEarningController;
+import dev.payday.user.MeController;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -84,6 +86,25 @@ class JsonStrictnessScopeTest {
 		Known parsed = globalMapper.readValue("{\"known\":1,\"unknown\":2}", Known.class);
 
 		assertThat(parsed.known()).isEqualTo(1);
+	}
+
+	/**
+	 * The strict copy is also the converter MVC writes responses with, so its changes must be deserialization-only:
+	 * every response body is byte-for-byte what the global (Boot-configured) mapper writes for the same value.
+	 */
+	@Test
+	void responsesAreWrittenExactlyAsTheGlobalMapperWritesThem() throws Exception {
+		HttpResponse<String> me = send("GET", "/api/me", null, "ok:" + ADMIN_UID + ":boss@example.com");
+		assertThat(me.statusCode()).as(me.body()).isEqualTo(200);
+		MeController.MeResponse meView = JSON.readValue(me.body(), MeController.MeResponse.class);
+		assertThat(me.body()).isEqualTo(globalMapper.writeValueAsString(meView));
+
+		HttpResponse<String> created = postEarning("{\"creatorId\":CREATOR,\"reference\":\"REF\",\"period\":\"2026-01\","
+				+ "\"amount\":\"12.50\",\"currency\":\"USD\",\"note\":\"bonus\"}");
+		assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+		AdminEarningController.AdminEarningView view = JSON.readValue(created.body(),
+				AdminEarningController.AdminEarningView.class);
+		assertThat(created.body()).isEqualTo(globalMapper.writeValueAsString(view));
 	}
 
 	@Test

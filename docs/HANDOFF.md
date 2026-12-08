@@ -1,4 +1,4 @@
-# Handoff (written 2026-12-06, end of slice 1; updated 2026-12-09 after 2a step 3)
+# Handoff (written 2026-12-06, end of slice 1; updated 2026-12-09 during 2a step 5)
 
 Read this first in a new session, then run the commands under "Next" to confirm the state before changing anything. Nothing below is a substitute for running them.
 
@@ -27,6 +27,10 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - **2a step 4 done (2026-12-09)** (IDOR, permissions, path variants). Tests only, no production code changed. `cd backend && ./mvnw -B verify` → exit 0, 83 tests (77 + 6), 0 failures, 0 errors, 0 "Unhandled", 0 "generated security password". New tests (they passed on the first run because they cover behaviour that already existed; step 5's guard-removal runs are what prove they catch bugs):
   - `MyEarningsApiTest` (2): `aCreatorSeesOnlyOwnEarningsAndTotalsWhateverTheRequestSaysAboutOthers` (`?creatorId=B`, `?id=&uid=`, `X-User-Id`, `X-Firebase-Uid`, `X-Creator-Id` all ignored; totals only own), `aCreatorWithNoEarningsStillSeesNothingWhenNamingSomeoneWhoHasThem`.
   - `EarningApiTest` (+4): `aCreatorIsForbiddenFromBothAdminEarningRoutesAndStoresNothing`, `noTokenIsUnauthenticatedOnAllEarningRoutes`, `anAdminRemovedFromTheAllowlistIsForbidden` (users row created while the uid was allowlisted, then called with the real allowlist that lacks it), `pathVariantsOfTheAdminEarningRouteNeverReturnEarnings` (`/API/admin/earnings` admin → 403 `FORBIDDEN`, creator `/api/admin/earnings/` → 403, `/api/admin%2Fearnings` → 400 Tomcat body; none contain earning data).
+- **2a step 5 (2026-12-09; the user chose step 5 before the PR, over the time fallback):**
+  - Guard removal: 17 of 17 proved (15 from the plan's table plus M06 `TransactionException`, M08 `X-User-Id`; then M16, M17 after the review). Results table in `PLAN.md` under the guard table. The script (`guard_removal.py`, session scratchpad, not in the repo) applies one mutation, runs the named tests, restores from a backup, touches the file and checks the sha256; all files ended at their original hashes.
+  - Docs: `PLAN.md` ticks and results, `DATA_MODEL.md` (earnings), `SECURITY.md` (IDOR, admin-only, duplicates, coercion, value echo, database failure), `DESIGN.md` (My earnings, no admin entry screen), README (API rows, curl example checked against `spring-boot:test-run`: 201 then own list with totals), `CLAUDE.md` (strict-JSON convention), `DECISIONS.md` items 10–20.
+  - Referee review round 1: CHANGES_REQUIRED (R1 blocking: GET earnings gave 500 on database failure, contract says 503 → fixed in `ApiExceptionHandler`, `DECISIONS.md` 19; R2–R5 important: DESIGN table broken, HANDOFF stale, log claim too broad, missing response-bytes test → all fixed; R6 adopted, R7–R10 suggestions not adopted). Round 2 PASS (the reviewer reran verify: 86 tests, exit 0, and checked the M16/M17 logs and restore hashes); R11–R12 doc nits fixed, R13 noted for slice 3.
 - **Decided by the user (2026-12-06), recorded in `DECISIONS.md` items 6 and 7:**
   - Plan test (c) (Boot `RestClient.Builder` stays lenient) is NOT written in 2a and no dependency is added now. It is a **required test in slice 3**, the slice that first makes an outbound PayPal call (`BRIEF.md` only says "Slice 3–4: payouts + webhooks"; `CLAUDE.md` says WireMock for PayPal is added in slice 3). Slice 3 adds the RestClient dependency with the PayPal client, then writes (c) with `MockRestServiceServer` returning JSON with unknown fields. Slice 3's plan must list it as a to-do. Only (b) exists today.
   - `?creatorId=` with an empty value means "no filter" (200): accepted.
@@ -35,9 +39,10 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - No other uncommitted work. `FlutterFire CLI 1.5.0` is installed globally (`%LOCALAPPDATA%\Pub\Cache\bin`, not on the bash PATH; call `flutterfire.bat`).
 
 ## 3. Next
-1. **Ask the user first:** the plan's time fallback (`PLAN.md` "时间兜底") is due (12-09, 2a not merged): open a PR with steps 1–4 now and start 2b, moving step 5 (guard removal, remaining docs) to a follow-up PR; or do step 5 first. Step 5 of `PLAN.md`: guard-removal table (one guard per run, backup → remove → see the test fail → restore from backup → `touch` → hash check, never `git checkout`), the remaining docs (`PLAN.md` ticks, `DATA_MODEL.md`, `SECURITY.md`, `DESIGN.md`, README curl examples, `CLAUDE.md` strict-JSON convention, full `DECISIONS.md`), `harness-review`, PR, CI. Start only when the user says go. Each step ends with `./mvnw -B verify` green, a commit, and an updated "In progress" here.
-2. Design choices the plan does not settle: stop and ask the user, do not decide.
-3. Not yet re-checked: `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`); the deploy of PR 2 was not separately verified.
+1. Finish 2a step 5: referee re-review, `./mvnw -B verify`, commit, push `feat/slice-2a-earnings-api`, open the PR, read CI. The user merges (squash). After the merge: curl production `/api/me/earnings` without a token (expect 401 `UNAUTHENTICATED`) and ask the user to confirm in Railway's deploy records that the new deploy ran Flyway V2.
+2. Then slice 2b (`PLAN.md` 段 2b) only after `gh pr view <2a PR> --json state,mergedAt` shows it merged.
+3. Design choices the plan does not settle: stop and ask the user, do not decide. Open for the user: should notes also reject Unicode format characters (bidi overrides U+202E etc.) and U+2028/2029? (review R8; the current rule rejects ISO control characters only). Slice 3: recheck the read 503 mapping once optimistic locking exists (`DECISIONS.md` 19).
+4. Not yet re-checked: `curl -i https://payday-production-5987b67e.up.railway.app/actuator/health` and `/api/me` (expect 200, then 401 `UNAUTHENTICATED`); the deploy of PR 2 was not separately verified.
 
 ## 4. Known problems and things not verified
 - **Phone test not run.** The user decided to do it after payouts are built. Plan: USB debugging, `cd mobile && flutter run`, sign in as creator1@ (expect Creator) and admin@ (expect Admin), wrong password, sign-out.
@@ -49,9 +54,11 @@ Read this first in a new session, then run the commands under "Next" to confirm 
 - **The service-account key file is still in the user's Downloads folder**, and part of the file (`private_key_id`) appeared in a screenshot. Delete the file; rotate the key if in doubt.
 - Railway deploys in parallel with CI and does not wait for it.
 - Mobile Firebase is configured for Android only.
-- **GET `/api/me/earnings` and `GET /api/admin/earnings` answer 500 `INTERNAL_ERROR` if the database fails after sign-in** (only `POST` maps database failures to 503; a database that is fully down is already caught by the auth filter with 503). Not in the plan; not fixed.
+- **Hibernate logs the driver's SQL error text at WARN** (`org.hibernate.orm.jdbc.error`), e.g. `Duplicate entry '<creator id>-<reference>'` on every insert race. No secrets or emails, but it is more than "class name only"; `SECURITY.md` scopes the claim. Not changed.
+- **Path variants rejected by Tomcat or the Spring Security firewall return their own 400 body**, not our error shape (user decision: record, do not fix in 2a).
+- Earnings lists are not paginated; earnings cannot be edited or deleted (MVP).
 - **Docker Desktop 4.99 failed to start on 2026-12-09** ("initializing Secrets Engine … rename engine.sock … The file cannot be accessed by the system"). The orphaned socket file `%LOCALAPPDATA%\docker-secrets-engine\engine.sock` cannot be deleted; with the user's OK the folder was renamed to `docker-secrets-engine.stale-20261209` and Docker then started. Older `.stale` and `.stale-20261206` folders show it happened before. Fix next time: quit Docker, rename that folder, start Docker.
-- `harness-postmortem` has not been run. Candidates: Docker Desktop stopped mid-run (and the stale `engine.sock` above); Firebase SDK final classes defeat Mockito (fixed by the `SdkCheck` seam).
+- `harness-postmortem` has not been run. Candidates: Docker Desktop stopped mid-run (and the stale `engine.sock` above); Firebase SDK final classes defeat Mockito (fixed by the `SdkCheck` seam); step 3's commit first went out with a stale message file because the message write was blocked by a hook while the commit ran in the same batch (amended before any push); a known problem was written as "not in the plan" when the plan's contract table covered it (review R1).
 
 ## 5. Key decisions and why
 - **Firebase Auth, backend verifies the ID token only.** No passwords or sessions in our database; accounts are made in the Firebase console.

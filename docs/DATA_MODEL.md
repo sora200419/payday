@@ -5,6 +5,8 @@
 
 Schema files: `backend/src/main/resources/db/migration/V*__*.sql` (Flyway). `V1__create_users.sql` (slice 1) creates `users` (`firebase_uid` unique, `email`, `role`); PayPal email and FCM token come with their own migrations later.
 
+`V2__create_earnings.sql` (slice 2a) creates `earnings`: `creator_id` and `created_by` (FKs to `users`), `reference VARCHAR(64) utf8mb4_bin` (case-sensitive), `period CHAR(7)` (`YYYY-MM`, 2020-01 up to the current UTC month), `amount DECIMAL(19,2)` with `CHECK (amount > 0)`, `currency CHAR(3)` (only `USD`), `status VARCHAR(16)` (`UNPAID` on create; `PAID` exists in the enum but nothing sets it yet), `note VARCHAR(200)` (trimmed, blank → NULL, no control characters), `created_at` / `updated_at TIMESTAMP(6)` UTC. Unique `(creator_id, reference)` is the idempotency key: a request with the same key and the same `creator_id`, `period`, amount (compared as a number, `12.5 == 12.50`), `currency` and normalised `note` is a replay (200, original row); any difference is 409. Index `(creator_id, period)`. No `version` column yet (comes in slice 3 when status starts to change). Earnings are never edited or deleted in slice 2.
+
 Roles: `users.role` is not a source of truth. It is recomputed on every authenticated request from the `ADMIN_FIREBASE_UIDS` allowlist (ADMIN if listed, else CREATOR) and stored as a record of the last value; removing a UID from the list demotes it on its next request. A user row is created on the first authenticated request (concurrent first requests still produce one row).
 
 ## Entities
@@ -49,4 +51,4 @@ See the role table in `docs/SECURITY.md`.
 - [x] Status fields are enums (stored as `VARCHAR`), transitions listed above
 - [x] Optimistic locking: `version` column on payout_batches (and items if needed)
 - [ ] Delete: TODO (likely hard delete for drafts only; money rows are never deleted)
-- [x] Unique: `users.firebase_uid`, `payout_batches.sender_batch_id`, `webhook_events.event_id`
+- [x] Unique: `users.firebase_uid`, `earnings (creator_id, reference)`, `payout_batches.sender_batch_id`, `webhook_events.event_id`

@@ -1,5 +1,6 @@
 package dev.payday.error;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,11 +10,16 @@ import org.springframework.http.MediaType;
 /** The one error shape: {@code { "error": { "code": "SNAKE_CASE", "message": "..." } }}. */
 public record ApiError(Body error) {
 
-	public record Body(String code, String message) {
+	/** {@code field} names the offending request field for validation errors (never its value); omitted when null. */
+	public record Body(String code, String message, @JsonInclude(JsonInclude.Include.NON_NULL) String field) {
 	}
 
 	public static ApiError of(ErrorCode code) {
-		return new ApiError(new Body(code.name(), code.message()));
+		return of(code, null);
+	}
+
+	public static ApiError of(ErrorCode code, String field) {
+		return new ApiError(new Body(code.name(), code.message(), field));
 	}
 
 	/**
